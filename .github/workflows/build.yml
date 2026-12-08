@@ -322,8 +322,8 @@ jobs:
       # hermes-agent). Pin the one the AUR ships, never one older than the
       # desktop version: users run the app on that runtime. Change version
       # and checksum together.
-      RUNTIME_VER: 0.23.6-1
-      RUNTIME_SUM: cce45abd2400bd83dc76e66619b9f64ac8707ca91b0acea2a6ea2236fa2023c8
+      RUNTIME_VER: 1.0.0-1
+      RUNTIME_SUM: 35e8eceb26e10945972211b366c45d305f526a95071853c13809ac9f3589c292
     steps:
       # Runtime dependencies are deliberately not preinstalled: pacman -U has
       # to resolve them from the packages' own depends=().
