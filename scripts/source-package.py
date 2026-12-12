@@ -42,8 +42,7 @@ EDITS = [
     (r"^# NOTE: makepkg also validates the local files\..*\n(?:#.*\n)*(?=sha256sums=)",
      "# Run updpkgsums after editing a local file.\n"),
 ]
-# The author of every commit made from this repository in the AUR repository:
-# aur-sync's CI identity and the maintainer's own pushes.
+# The author of every commit made from this repository in the AUR repository.
 OWN_EMAIL = "jabla@users.noreply.github.com"
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
