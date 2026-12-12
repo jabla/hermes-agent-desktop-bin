@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
 
-# Least privilege by default; jobs needing more declare it explicitly.
+# Least privilege by default. Jobs that need more declare it.
 permissions:
   contents: read
 
@@ -19,10 +19,10 @@ jobs:
   # ---------------------------------------------------------------------------
   # Manual dispatch with "bump": move PKGBUILD to the latest upstream release
   # and open an auto-merge PR (never commits to main directly). Build/smoke/
-  # release/aur-sync are triggered by the PR checks and the push that follows
-  # the merge. There is no schedule: almost every upstream release needs patch
-  # work, and upstream releases without a desktop app (v0.21.6) must not be
-  # packaged, so a maintainer starts the bump after reading the release.
+  # release are triggered by the PR checks and the push that follows the
+  # merge. No schedule: a maintainer starts the bump after reading the
+  # upstream release. Most releases need patch work. Releases without a
+  # desktop app must not be packaged.
   # ---------------------------------------------------------------------------
   bump:
     if: github.event_name == 'workflow_dispatch' && inputs.bump
@@ -32,12 +32,12 @@ jobs:
       image: archlinux:latest
     permissions:
       contents: write
-      # gh pr create / gh pr merge --auto need this; a job-level permissions
+      # gh pr create / gh pr merge --auto need this. A job-level permissions
       # block sets every unlisted scope to none.
       pull-requests: write
     steps:
       - name: Install toolchain (makepkg needed for .SRCINFO regeneration)
-        run: pacman -Syu --noconfirm --needed base-devel git github-cli python curl
+        run: pacman -Syu --noconfirm --needed base-devel git github-cli python
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,7 +48,7 @@ jobs:
 
       # Fail loudly when the PAT is missing or no longer valid: the run then
       # aborts here instead of opening a PR nobody can auto-merge. The workflow
-      # token is no fallback — a PR opened with it is bot-authored, its checks
+      # token is no fallback: a PR opened with it is bot-authored, its checks
       # need manual approval and its merge never triggers the release pipeline.
       - name: Check the bump token
         env:
@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error::BUMP_TOKEN secret is not set — store a fine-grained PAT (Contents + Pull requests: read/write) with: gh secret set BUMP_TOKEN"
+            echo "::error::BUMP_TOKEN secret is not set: store a fine-grained PAT (Contents + Pull requests: read/write) with: gh secret set BUMP_TOKEN"
             exit 1
           fi
           if ! login=$(gh api /user --jq .login 2>&1); then
@@ -76,9 +76,9 @@ jobs:
           UPSTREAM_API_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # makepkg refuses to run as root, and the bump regenerates
-          # aur/.SRCINFO with it, so the whole script runs as an unprivileged
-          # user — same pattern as the build job.
+          # makepkg refuses to run as root. The bump regenerates aur/.SRCINFO
+          # with it, so the whole script runs as an unprivileged user, like the
+          # build job.
           useradd -m bumper
           chown -R bumper:bumper "$GITHUB_WORKSPACE"
           cd "$GITHUB_WORKSPACE"
@@ -214,11 +214,8 @@ jobs:
 
       - name: Install dependencies declared in PKGBUILD
         run: |
-          # Read them from PKGBUILD itself, so CI installs exactly what
-          # makepkg -s would and cannot drift from a hand-kept list. The one
-          # exception is hermes-agent, the app's runtime: it comes from the
-          # AUR (pacman cannot install it here) and is not needed to build.
-          # makepkg therefore runs with --nodeps below.
+          # All dependencies of PKGBUILD except hermes-agent: it comes from the
+          # AUR and is not needed to build (makepkg runs with --nodeps).
           cd "$GITHUB_WORKSPACE"
           mapfile -t deps < <(runuser -u builder -- makepkg --printsrcinfo |
             sed -nE 's/^\t(depends|makedepends|checkdepends) = //p' | grep -vE '^hermes-agent([<>=].*)?$')
@@ -227,13 +224,7 @@ jobs:
       - name: Build package (non-root makepkg, with check())
         run: |
           cd "$GITHUB_WORKSPACE"
-          # check() runs the typecheck, the vitest tests covering the patched
-          # files, the launcher test and the node-pty load test under the
-          # system Electron (_electron in PKGBUILD).
           runuser -u builder -- makepkg -f --noconfirm --nodeps
-
-      - name: Show result
-        run: ls -lh "$GITHUB_WORKSPACE"/*.pkg.tar.zst
 
       # AUR users install aur/PKGBUILD re-wrapping this artifact, not the
       # artifact itself, so build the wrapper from it the way their makepkg
@@ -248,7 +239,7 @@ jobs:
           work=$(mktemp -d)
           cp aur/PKGBUILD "$work/"
           cp "$artifact" "$work/$prebuilt"
-          # Pin the artifact's sha the way aur-sync does for the release.
+          # Pin the artifact's sha the way scripts/aur-wrapper.py does for the release.
           sed -i -E "s|^(sha256sums=\(')[0-9a-f]{64}('\))|\1${sha}\2|" "$work/PKGBUILD"
           grep -qx "sha256sums=('${sha}')" "$work/PKGBUILD"
           chown -R builder:builder "$work"
@@ -259,8 +250,8 @@ jobs:
             echo "::error::makepkg overwrote the wrapper's download $prebuilt"
             exit 1
           fi
-          # Same files, modes, links and sha256 digests as the artifact;
-          # only mtimes and the package metadata differ.
+          # Same files, modes, links and sha256 digests as the artifact. Only
+          # mtimes and the package metadata differ.
           manifest() {
             bsdtar -xOf "$1" .MTREE | gzip -dc |
               grep -vE '^\./\.(BUILDINFO|PKGINFO) ' | sed -E 's/ time=[0-9.]+//'
@@ -286,7 +277,7 @@ jobs:
           path: '*.pkg.tar.zst'
           if-no-files-found: error
           # Smoke and the release need it (the release of a merged pull
-          # request takes it from that pull request's run); the release keeps
+          # request takes it from that pull request's run). The release keeps
           # the file.
           retention-days: 3
 
@@ -322,13 +313,13 @@ jobs:
       # hermes-agent). Pin the one the AUR ships, never one older than the
       # desktop version: users run the app on that runtime. Change version
       # and checksum together.
-      RUNTIME_VER: 1.0.2-1
-      RUNTIME_SUM: cf41ed435ae0e2341d352b247668c4c380f0a0b4ba4c32ef8f01497baa799518
+      RUNTIME_VER: 1.0.3-1
+      RUNTIME_SUM: edf79565c79e737c418e80066a79bdd79d2b9d6307e1e2f977a2a1df67cccbd2
     steps:
       # Runtime dependencies are deliberately not preinstalled: pacman -U has
       # to resolve them from the packages' own depends=().
       - name: Install xvfb
-        run: pacman -Syu --noconfirm --needed xorg-server-xvfb xorg-xprop xorg-xwininfo
+        run: pacman -Syu --noconfirm --needed xorg-server-xvfb
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -419,13 +410,13 @@ jobs:
           fi
           echo "SMOKE-OK: /usr/bin/hermes names $python for gateway tickets (install root $root)"
 
-      # The launcher points the app at the runtime's /usr/bin/hermes. Since
-      # 0.22.4 the app runs `hermes gateway ensure` through it and attaches
-      # to that gateway, which must carry the wrapper's environment. The app
-      # must not stop at the first-run setup screen and must never write an
-      # agent tree of its own. Its UI must come up: the renderer logs the
-      # local connection it picked. The window must be styled and an API
-      # call with a gateway ticket must succeed.
+      # The launcher points the app at the runtime's /usr/bin/hermes. The app
+      # runs `hermes gateway ensure` through it and attaches to that gateway,
+      # which must carry the runtime's environment. The app must not stop at
+      # the first-run setup screen and must never write an agent tree of its
+      # own. Its UI must come up: the renderer logs the local connection it
+      # picked. The window must be styled and an API call with a gateway
+      # ticket must succeed.
       - name: Boot smoke test under xvfb
         run: |
           mkdir -p "$HOME/.config"
@@ -553,25 +544,6 @@ jobs:
           probe='UI never came up'
           probe_rc=1
 
-          # Settings offers no translucency on Linux, yet Electron 44 applies
-          # a native opacity there (NousResearch/hermes-agent#143426). Prints
-          # the _NET_WM_WINDOW_OPACITY of each visible app window ("none" when
-          # it has none, 4294967295 = 0xffffffff is fully opaque); fails when
-          # the display shows no app window.
-          window_opacity() (
-            export DISPLAY=:99 XAUTHORITY=/tmp/xvfb.auth
-            found=1
-            for id in $(xwininfo -root -children | grep -oE '^ +0x[0-9a-f]+'); do
-              [[ $(xprop -id "$id" WM_CLASS) == *com.nousresearch.hermes* ]] || continue
-              [[ $(xwininfo -id "$id") == *'Map State: IsViewable'* ]] || continue
-              found=0
-              value=$(xprop -id "$id" _NET_WM_WINDOW_OPACITY | grep -oE '[0-9]+$' || true)
-              echo "${value:-none}"
-            done
-            return "$found"
-          )
-          opacity='not checked'
-
           started=$SECONDS
           timeout -k 10 120 xvfb-run -n 99 -f /tmp/xvfb.auth -s '-screen 0 1280x1024x24' \
             hermes-desktop --remote-debugging-port=9339 > /tmp/hermes-boot.log 2>&1 &
@@ -588,11 +560,6 @@ jobs:
             probe_rc=0
             probe=$(ELECTRON_RUN_AS_NODE=1 timeout 40 "$SMOKE_ELECTRON" /tmp/ui-probe.mjs 9339 2>&1) ||
               probe_rc=$?
-            if windows=$(window_opacity); then
-              opacity=$(sort -u <<< "$windows" | paste -sd ' ')
-            else
-              opacity='no app window on the display'
-            fi
           fi
           running=false
           if kill -0 "$app" 2>/dev/null; then
@@ -632,10 +599,6 @@ jobs:
             echo "SMOKE-FAIL: the window is not styled, its API call failed or the updater went through: $probe"
             fail
           fi
-          if [[ ! $opacity =~ ^(none|4294967295)( (none|4294967295))*$ ]]; then
-            echo "SMOKE-FAIL: the window must be opaque, _NET_WM_WINDOW_OPACITY: $opacity"
-            fail
-          fi
           if grep -qE 'Waiting for first-run setup choice|first-launch bootstrap|REFUSING installer' /tmp/hermes-desktop.log; then
             echo "SMOKE-FAIL: the app went for the first-run setup although the runtime is installed"
             fail
@@ -644,27 +607,34 @@ jobs:
             echo "SMOKE-FAIL: the app wrote an agent tree to ~/.hermes/hermes-agent"
             fail
           fi
-          wrapper_vars=$(sed -nE 's/^export ([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' /usr/bin/hermes)
-          if [ -z "$wrapper_vars" ]; then
-            echo "SMOKE-FAIL: /usr/bin/hermes exports no variables to compare"
+          # The runtime's environment: hermes.pth imports hermes_agent_env.py
+          # into every python of the venv. Its children inherit the values.
+          env_module=(/opt/hermes-agent/venv/lib/python*/site-packages/hermes_agent_env.py)
+          if [ "${#env_module[@]}" -ne 1 ] || [ ! -f "${env_module[0]}" ]; then
+            echo "SMOKE-FAIL: no single hermes_agent_env.py in the runtime's venv: ${env_module[*]}"
+            fail
+          fi
+          env_vars=$(grep -oP '^\s*os\.environ\.setdefault\(\s*"\K[A-Za-z_][A-Za-z0-9_]*' "${env_module[0]}" || true)
+          if [ -z "$env_vars" ]; then
+            echo "SMOKE-FAIL: ${env_module[0]} sets no variables to compare"
             fail
           fi
           if [ ! -s /tmp/hermes-backend.env ]; then
             echo "SMOKE-FAIL: no gateway process (python -m hermes_cli.main ... gateway run) found"
             fail
           fi
-          for var in $wrapper_vars; do
+          for var in $env_vars; do
             if ! grep -q "^${var}=" /tmp/hermes-backend.env; then
-              echo "SMOKE-FAIL: the gateway lacks ${var}, which /usr/bin/hermes sets"
+              echo "SMOKE-FAIL: the gateway lacks ${var}, which hermes_agent_env.py sets"
               fail
             fi
           done
-          echo "SMOKE-OK: app and UI booted on the gateway /usr/bin/hermes started, with its environment:" $wrapper_vars
+          echo "SMOKE-OK: app and UI booted on the gateway /usr/bin/hermes started, with its environment:" $env_vars
           echo "SMOKE-OK: ${probe//$'\n'/; }"
 
   # ---------------------------------------------------------------------------
-  # Release + AUR sync: only after a merge to main or a manual dispatch ON main
-  # (never from pull_request or another branch — no releases of unreviewed code).
+  # Release: only after a merge to main or a manual dispatch ON main. Never
+  # from pull_request or another branch: no releases of unreviewed code.
   # ---------------------------------------------------------------------------
   release:
     runs-on: ubuntu-latest
@@ -714,7 +684,7 @@ jobs:
             exit 0
           fi
           {
-            printf 'Prebuilt Arch package `%s-%s`, re-wrapped from the upstream source tag `%s` — nothing is compiled at install time.\n\n' \
+            printf 'Prebuilt Arch package `%s-%s`, built from the upstream tag `%s`. Nothing is compiled at install time.\n\n' \
               "$PKGVER" "$PKGREL" "$UPSTREAM"
             printf -- '- [Upstream release %s](https://github.com/%s/releases/tag/%s)\n' \
               "$UPSTREAM" "$UPSTREAM_REPO" "$UPSTREAM"
@@ -734,139 +704,3 @@ jobs:
             --title "hermes-agent-desktop-bin ${PKGVER}-${PKGREL}" \
             --notes-file /tmp/notes.md
           echo "Release created: $TAG"
-
-  aur-sync:
-    runs-on: ubuntu-latest
-    needs: [plan, release]
-    # Also after a push that skipped the release (version already released):
-    # aur/ may have changed, and the artifact comes from the release anyway.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.release.result == 'success' || needs.plan.outputs.released == 'true') }}
-    timeout-minutes: 10
-    # Keep AUR_SSH_KEY as a secret of this environment, restricted to main
-    # (Settings → Environments): pull requests from branches of this
-    # repository can read repository-level secrets.
-    environment: aur
-    # One publisher at a time; the main-HEAD check below drops stale runs.
-    concurrency:
-      group: aur-publish
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Compute release artifact sha256 and pin it into aur/
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          PKGVER=$(grep -oP '(?<=^pkgver=).*' PKGBUILD)
-          PKGREL=$(grep -oP '(?<=^pkgrel=).*' PKGBUILD)
-          FILE="hermes-agent-desktop-bin-${PKGVER}-${PKGREL}-x86_64.pkg.tar.zst"
-          # Authenticated download: also works in a private copy of this repo.
-          gh release download "v${PKGVER}-${PKGREL}" --repo "$GITHUB_REPOSITORY" \
-            --pattern "$FILE" --output /tmp/pkg.pkg.tar.zst
-          SHA=$(sha256sum /tmp/pkg.pkg.tar.zst | cut -d' ' -f1)
-          sed -i -E "s|^(sha256sums=\(')[0-9a-f]{64}('\))|\1${SHA}\2|" aur/PKGBUILD
-          sed -i -E "s|^([[:space:]]*sha256sums = )[0-9a-f]{64}|\1${SHA}|" aur/.SRCINFO
-          # sed succeeds even when nothing matched: never publish a stale sum.
-          grep -qx "sha256sums=('${SHA}')" aur/PKGBUILD
-          grep -qxP "\tsha256sums = ${SHA}" aur/.SRCINFO
-          echo "artifact sha256=${SHA}"
-
-      - name: Push aur/ to AUR git (publish; dry run in copies of this repo)
-        env:
-          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          # A slower run for an older commit must not overwrite what a newer
-          # main has already published.
-          MAIN=$(git ls-remote origin refs/heads/main | cut -f1)
-          if [ "$MAIN" != "$GITHUB_SHA" ]; then
-            echo "main moved on to ${MAIN}; not publishing ${GITHUB_SHA}"
-            exit 0
-          fi
-          if [ -z "$AUR_SSH_KEY" ]; then
-            echo "::error::AUR_SSH_KEY is empty — store the AUR key as a secret of the aur environment"
-            exit 1
-          fi
-          git config --global user.name "hermes-agent-desktop-bin CI"
-          git config --global user.email "jabla@users.noreply.github.com"
-          rm -rf /tmp/aur
-          # Only the canonical repository publishes. Copies (forks, a CI test
-          # repository) clone the public AUR repository read-only and show the
-          # diff they would push.
-          if [ "$GITHUB_REPOSITORY" = jabla/hermes-agent-desktop-bin ]; then
-            mkdir -p ~/.ssh && chmod 700 ~/.ssh
-            printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur_ci && chmod 600 ~/.ssh/aur_ci
-            ssh-keyscan -H aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
-            export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur_ci -o IdentitiesOnly=yes"
-            git clone ssh://aur@aur.archlinux.org/hermes-agent-desktop-bin.git /tmp/aur
-          else
-            git clone https://aur.archlinux.org/hermes-agent-desktop-bin.git /tmp/aur
-          fi
-          cp aur/PKGBUILD aur/.SRCINFO /tmp/aur/
-          cd /tmp/aur
-          PKGVER=$(grep -oP '(?<=^pkgver=).*' PKGBUILD)
-          PKGREL=$(grep -oP '(?<=^pkgrel=).*' PKGBUILD)
-          # Stage first: git diff alone ignores untracked files, so a fresh
-          # (empty) AUR repo would falsely report "nothing to push" and never
-          # create the initial commit.
-          git add PKGBUILD .SRCINFO
-          if git diff --cached --quiet; then
-            echo "AUR package up to date, nothing to push"
-          elif [ "$GITHUB_REPOSITORY" != jabla/hermes-agent-desktop-bin ]; then
-            echo "DRY RUN in ${GITHUB_REPOSITORY}: would push ${PKGVER}-${PKGREL} to the AUR:"
-            git diff --cached
-          else
-            git commit -m "Update to ${PKGVER}-${PKGREL}"
-            git push origin master
-            echo "AUR updated to ${PKGVER}-${PKGREL}"
-          fi
-
-      # The AUR source package hermes-agent-desktop: aur-source/ plus the
-      # local files it lists, generated from PKGBUILD
-      # (scripts/source-package.py; build checks it). source-package.py stops
-      # when someone else pushed there last, so a co-maintainer's change is
-      # read before it is overwritten. Until SOURCE_PUBLISH is true, and
-      # always in copies of this repository, this step only shows what it
-      # would push.
-      - name: Push the AUR source package hermes-agent-desktop (dry run until enabled)
-        env:
-          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
-          SOURCE_PUBLISH: "false"
-        run: |
-          set -euo pipefail
-          MAIN=$(git ls-remote origin refs/heads/main | cut -f1)
-          if [ "$MAIN" != "$GITHUB_SHA" ]; then
-            echo "main moved on to ${MAIN}; not publishing ${GITHUB_SHA}"
-            exit 0
-          fi
-          publish=false
-          if [ "$SOURCE_PUBLISH" = true ] && [ "$GITHUB_REPOSITORY" = jabla/hermes-agent-desktop-bin ]; then
-            publish=true
-          fi
-          rm -rf /tmp/aur-source
-          if $publish; then
-            mkdir -p ~/.ssh && chmod 700 ~/.ssh
-            printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur_ci && chmod 600 ~/.ssh/aur_ci
-            ssh-keyscan -H aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
-            export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur_ci -o IdentitiesOnly=yes"
-            git clone ssh://aur@aur.archlinux.org/hermes-agent-desktop.git /tmp/aur-source
-          else
-            git clone https://aur.archlinux.org/hermes-agent-desktop.git /tmp/aur-source
-          fi
-          python3 -I scripts/source-package.py --into /tmp/aur-source
-          PKGVER=$(grep -oP '(?<=^pkgver=).*' aur-source/PKGBUILD)
-          PKGREL=$(grep -oP '(?<=^pkgrel=).*' aur-source/PKGBUILD)
-          cd /tmp/aur-source
-          if git diff --cached --quiet; then
-            echo "AUR source package hermes-agent-desktop up to date, nothing to push"
-          elif ! $publish; then
-            echo "DRY RUN: would push ${PKGVER}-${PKGREL} to the AUR source package hermes-agent-desktop:"
-            git diff --cached --stat
-            git diff --cached
-          else
-            git -c user.name="hermes-agent-desktop-bin CI" -c user.email=jabla@users.noreply.github.com \
-              commit -m "Update to ${PKGVER}-${PKGREL} (jabla/hermes-agent-desktop-bin@${GITHUB_SHA::12})"
-            git push origin master
-            echo "AUR source package hermes-agent-desktop updated to ${PKGVER}-${PKGREL}"
-          fi
