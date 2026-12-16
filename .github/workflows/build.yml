@@ -313,8 +313,8 @@ jobs:
       # hermes-agent). Pin the one the AUR ships, never one older than the
       # desktop version: users run the app on that runtime. Change version
       # and checksum together.
-      RUNTIME_VER: 1.0.4-1
-      RUNTIME_SUM: ed0d54fad46860f49cbb25ed8a10d57f0be5848162d822629564dc634613d4d8
+      RUNTIME_VER: 1.0.5-1
+      RUNTIME_SUM: 39aaf42e05edeae45dc70527e123429b9823cc430dbaa3957ffe5ae46ed98380
     steps:
       # Runtime dependencies are deliberately not preinstalled: pacman -U has
       # to resolve them from the packages' own depends=().
@@ -646,8 +646,6 @@ jobs:
       contents: write
       # The package of another run.
       actions: read
-    env:
-      BUILD_RUN: ${{ needs.plan.outputs.reuse_run || github.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -676,27 +674,14 @@ jobs:
           PKGVER=$(grep -oP '(?<=^pkgver=).*' PKGBUILD)
           PKGREL=$(grep -oP '(?<=^pkgrel=).*' PKGBUILD)
           UPSTREAM=$(grep -oP '(?<=^_pkgver_tag=).*' PKGBUILD)
-          UPSTREAM_COMMIT=$(grep -oP '(?<=^_commit=).*' PKGBUILD)
           TAG="v${PKGVER}-${PKGREL}"
           FILE=$(ls pkg/*.pkg.tar.zst)
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists, skipping"
             exit 0
           fi
-          {
-            printf 'Prebuilt Arch package `%s-%s`, built from the upstream tag `%s`. Nothing is compiled at install time.\n\n' \
-              "$PKGVER" "$PKGREL" "$UPSTREAM"
-            printf -- '- [Upstream release %s](https://github.com/%s/releases/tag/%s)\n' \
-              "$UPSTREAM" "$UPSTREAM_REPO" "$UPSTREAM"
-            # Changes since the upstream tag of the last release here, skipped
-            # upstream versions included. Best effort: prints a generic link
-            # on any error and never fails the release.
-            python3 -I scripts/upstream-range.py "$GITHUB_REPOSITORY" "$TAG" "$UPSTREAM_REPO" "$UPSTREAM" \
-              || printf -- '- [Upstream changes](https://github.com/%s/releases)\n' "$UPSTREAM_REPO"
-            printf -- '\nUpstream commit: `%s`\nArtifact sha256: `%s`\nBuilt and smoke-tested in: %s/%s/actions/runs/%s\n' \
-              "$UPSTREAM_COMMIT" "$(sha256sum "$FILE" | cut -d' ' -f1)" \
-              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$BUILD_RUN"
-          } > /tmp/notes.md
+          printf 'Prebuilt Arch package from the upstream tag [`%s`](https://github.com/%s/releases/tag/%s).\n' \
+            "$UPSTREAM" "$UPSTREAM_REPO" "$UPSTREAM" > /tmp/notes.md
           cat /tmp/notes.md
           # --target: tag the commit that was built, not whatever main is now.
           gh release create "$TAG" "$FILE" \
