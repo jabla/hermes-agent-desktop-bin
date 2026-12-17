@@ -25,6 +25,14 @@ Besides the system Electron:
 - `package-managed-bootstrap.patch`: the runtime installer refuses to run.
 - `harden-hud-modifier-monitor.patch`: the X11 HUD helper is built with Arch's `CFLAGS` and `LDFLAGS` (full RELRO).
 
+## Verify the download
+
+Releases since 1.0.6-1 have a [build attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations). With the [GitHub CLI](https://cli.github.com) you can check that a downloaded file comes from this repository's CI, here in yay's cache:
+
+```bash
+gh attestation verify ~/.cache/yay/hermes-agent-desktop-bin/hermes-agent-desktop-bin-1.0.6-1-prebuilt.tar.zst -R jabla/hermes-agent-desktop-bin
+```
+
 ## Bugs
 
 Packaging problems: open an issue here. Bugs in Hermes itself: [upstream](https://github.com/NousResearch/hermes-agent/issues).

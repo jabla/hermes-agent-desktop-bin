@@ -39,6 +39,9 @@ of this package: report it here.
 - The `smoke` job downloads a pinned release artifact of `hermes-agent-bin`
   (version and sha256 hard-coded in the workflow, verified before install) to
   boot the app against a real package runtime.
+- `release` attests the package before it publishes it. The attestation names
+  the release run. If a pull request's run built the package, the `plan` log
+  names that run.
 - `main` is protected: pull requests required, `build` + `smoke` checks
   mandatory, force-push blocked.
 
